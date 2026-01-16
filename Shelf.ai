@@ -1,0 +1,344 @@
+import React, { useState, useEffect } from 'react';
+import { 
+  Plus, 
+  Trash2, 
+  BookOpen, 
+  Mic, 
+  Film, 
+  Tv, 
+  CheckCircle2, 
+  Clock, 
+  PlayCircle,
+  X,
+  Sparkles,
+  Loader2,
+  BrainCircuit,
+  Lightbulb
+} from 'lucide-react';
+
+const App = () => {
+  const apiKey = ""; // Gestito dall'ambiente di runtime
+  const [items, setItems] = useState([
+    { id: 1, title: 'Il Signore degli Anelli', type: 'Libro', status: 'In corso', progress: 150, total: 400 },
+    { id: 2, title: 'The Joe Rogan Experience', type: 'Podcast', status: 'In futuro', progress: 0, total: 1 },
+    { id: 3, title: 'Inception', type: 'Film', status: 'Completato', progress: 1, total: 1 },
+  ]);
+
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [filter, setFilter] = useState('Tutti');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiResponse, setAiResponse] = useState(null);
+  
+  const [newItem, setNewItem] = useState({
+    title: '',
+    type: 'Libro',
+    status: 'In futuro',
+    progress: 0,
+    total: 0
+  });
+
+  const categories = ['Libro', 'Podcast', 'Film', 'Serie TV'];
+  const statuses = ['In futuro', 'In corso', 'Completati'];
+
+  // Funzione per chiamare l'API di Gemini con retry esponenziale
+  const callGemini = async (prompt, systemPrompt = "Sei un assistente esperto di media e cultura.") => {
+    setAiLoading(true);
+    let delay = 1000;
+    for (let i = 0; i < 5; i++) {
+      try {
+        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            systemInstruction: { parts: [{ text: systemPrompt }] }
+          })
+        });
+        
+        if (!response.ok) throw new Error('Errore API');
+        const data = await response.json();
+        setAiLoading(false);
+        return data.candidates?.[0]?.content?.parts?.[0]?.text;
+      } catch (error) {
+        if (i === 4) {
+          setAiLoading(false);
+          return "Spiacente, non riesco a connettermi a Gemini al momento. Riprova più tardi.";
+        }
+        await new Promise(resolve => setTimeout(resolve, delay));
+        delay *= 2;
+      }
+    }
+  };
+
+  // Funzione AI: Analizza catalogo
+  const analyzeShelf = async () => {
+    const listString = items.map(i => `${i.title} (${i.type}) - Stato: ${i.status}`).join(", ");
+    const prompt = `Analizza questa lista di media e dai un breve parere sulle mie abitudini (max 3 frasi): ${listString}`;
+    const result = await callGemini(prompt, "Sei un critico culturale ironico e amichevole che parla in italiano.");
+    setAiResponse({ title: "Analisi AI ✨", text: result });
+  };
+
+  // Funzione AI: Suggerimento basato sul catalogo
+  const suggestNext = async () => {
+    const listString = items.map(i => i.title).join(", ");
+    const prompt = `Basandoti su questi titoli che mi piacciono: ${listString}, suggeriscimi UNA cosa nuova da leggere o guardare. Spiega perché in due righe.`;
+    const result = await callGemini(prompt, "Sei un esperto di consigli personalizzati in italiano.");
+    setAiResponse({ title: "Suggerimento Magico ✨", text: result });
+  };
+
+  const getIcon = (type) => {
+    switch (type) {
+      case 'Libro': return <BookOpen className="text-amber-600" size={20} />;
+      case 'Podcast': return <Mic className="text-purple-600" size={20} />;
+      case 'Film': return <Film className="text-blue-600" size={20} />;
+      case 'Serie TV': return <Tv className="text-red-600" size={20} />;
+      default: return <PlayCircle size={20} />;
+    }
+  };
+
+  const getStatusIcon = (status) => {
+    switch (status) {
+      case 'In futuro': return <Clock className="text-slate-400" size={16} />;
+      case 'In corso': return <PlayCircle className="text-blue-500" size={16} />;
+      case 'Completati': return <CheckCircle2 className="text-green-500" size={16} />;
+      default: return null;
+    }
+  };
+
+  const addItem = (e) => {
+    e.preventDefault();
+    if (!newItem.title) return;
+    setItems([...items, { ...newItem, id: Date.now() }]);
+    setNewItem({ title: '', type: 'Libro', status: 'In futuro', progress: 0, total: 0 });
+    setShowAddModal(false);
+  };
+
+  const deleteItem = (id) => {
+    setItems(items.filter(item => item.id !== id));
+  };
+
+  const updateProgress = (id, newProgress) => {
+    setItems(items.map(item => {
+      if (item.id === id) {
+        const p = Math.max(0, parseInt(newProgress) || 0);
+        return { ...item, progress: p };
+      }
+      return item;
+    }));
+  };
+
+  const filteredItems = items.filter(item => 
+    filter === 'Tutti' ? true : item.status === filter
+  );
+
+  return (
+    <div className="min-h-screen bg-slate-50 font-sans text-slate-900 p-4 md:p-8">
+      <div className="max-w-4xl mx-auto">
+        
+        {/* Intestazione */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
+          <div>
+            <h1 className="text-4xl font-black tracking-tight text-slate-900 flex items-center gap-3">
+              Media Shelf <span className="text-indigo-600">AI</span>
+            </h1>
+            <p className="text-slate-500 text-lg">Il tuo spazio culturale potenziato ✨</p>
+          </div>
+          <div className="flex gap-2">
+            <button 
+              onClick={() => setShowAddModal(true)}
+              className="flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-3 rounded-xl font-semibold transition-all shadow-lg"
+            >
+              <Plus size={20} /> Aggiungi
+            </button>
+          </div>
+        </div>
+
+        {/* AI Actions Card */}
+        <div className="bg-white border-2 border-indigo-100 rounded-2xl p-4 mb-8 shadow-sm">
+          <div className="flex items-center gap-2 mb-3 text-indigo-700 font-bold">
+            <Sparkles size={20} />
+            <span>Funzioni AI</span>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <button 
+              onClick={analyzeShelf}
+              disabled={aiLoading}
+              className="flex items-center gap-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 px-4 py-2 rounded-lg text-sm font-semibold border border-indigo-200 transition-colors"
+            >
+              {aiLoading ? <Loader2 className="animate-spin" size={16} /> : <BrainCircuit size={16} />}
+              Analizza Catalogo ✨
+            </button>
+            <button 
+              onClick={suggestNext}
+              disabled={aiLoading}
+              className="flex items-center gap-2 bg-amber-50 hover:bg-amber-100 text-amber-700 px-4 py-2 rounded-lg text-sm font-semibold border border-amber-200 transition-colors"
+            >
+              {aiLoading ? <Loader2 className="animate-spin" size={16} /> : <Lightbulb size={16} />}
+              Cosa guardo dopo? ✨
+            </button>
+          </div>
+
+          {aiResponse && (
+            <div className="mt-4 p-4 bg-slate-900 text-slate-100 rounded-xl animate-in slide-in-from-top-2">
+              <div className="flex justify-between items-start mb-2">
+                <span className="font-bold text-indigo-400">{aiResponse.title}</span>
+                <button onClick={() => setAiResponse(null)} className="text-slate-500 hover:text-white">
+                  <X size={16} />
+                </button>
+              </div>
+              <p className="text-sm italic leading-relaxed">{aiResponse.text}</p>
+            </div>
+          )}
+        </div>
+
+        {/* Filtri */}
+        <div className="flex gap-2 mb-6 overflow-x-auto pb-2 no-scrollbar">
+          {['Tutti', ...statuses].map(s => (
+            <button
+              key={s}
+              onClick={() => setFilter(s)}
+              className={`px-4 py-2 rounded-full whitespace-nowrap text-sm font-medium transition-colors ${
+                filter === s 
+                ? 'bg-slate-900 text-white' 
+                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+
+        {/* Griglia Contenuti */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {filteredItems.length === 0 ? (
+            <div className="col-span-full py-20 text-center bg-white rounded-2xl border-2 border-dashed border-slate-200">
+              <p className="text-slate-400">Nessun elemento trovato.</p>
+            </div>
+          ) : (
+            filteredItems.map(item => (
+              <div key={item.id} className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 hover:shadow-md transition-shadow">
+                <div className="flex justify-between items-start mb-4">
+                  <div className="flex items-center gap-3">
+                    <div className="p-2 bg-slate-50 rounded-lg">
+                      {getIcon(item.type)}
+                    </div>
+                    <div>
+                      <h3 className="font-bold text-slate-800 leading-tight">{item.title}</h3>
+                      <p className="text-xs text-slate-400 uppercase tracking-wider font-semibold">{item.type}</p>
+                    </div>
+                  </div>
+                  <button onClick={() => deleteItem(item.id)} className="text-slate-300 hover:text-red-500 transition-colors">
+                    <Trash2 size={18} />
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2 mb-4">
+                  {getStatusIcon(item.status)}
+                  <span className={`text-sm font-medium ${
+                    item.status === 'In corso' ? 'text-blue-600' : 'text-slate-500'
+                  }`}>{item.status}</span>
+                </div>
+
+                {item.status === 'In corso' && (
+                  <div className="space-y-2">
+                    <div className="flex justify-between text-xs font-bold text-slate-500 uppercase">
+                      <span>Progresso</span>
+                      <span>{item.progress} / {item.total || '?'}</span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <input 
+                        type="range" 
+                        max={item.total || 100}
+                        value={item.progress}
+                        onChange={(e) => updateProgress(item.id, e.target.value)}
+                        className="flex-1 h-2 bg-slate-100 rounded-lg appearance-none cursor-pointer accent-indigo-600"
+                      />
+                      <input 
+                        type="number" 
+                        value={item.progress}
+                        onChange={(e) => updateProgress(item.id, e.target.value)}
+                        className="w-16 p-1 text-center text-sm border border-slate-200 rounded-md focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Modal per aggiungere nuovo */}
+        {showAddModal && (
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+            <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl overflow-hidden">
+              <div className="p-6 border-b border-slate-100 flex justify-between items-center">
+                <h2 className="text-xl font-bold">Nuovo Elemento</h2>
+                <button onClick={() => setShowAddModal(false)} className="text-slate-400 hover:text-slate-600">
+                  <X size={24} />
+                </button>
+              </div>
+              <form onSubmit={addItem} className="p-6 space-y-4">
+                <div>
+                  <label className="block text-sm font-bold text-slate-700 mb-1">Titolo</label>
+                  <input 
+                    autoFocus
+                    required
+                    className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                    placeholder="Esempio: Inception o Harry Potter"
+                    value={newItem.title}
+                    onChange={e => setNewItem({...newItem, title: e.target.value})}
+                  />
+                </div>
+                
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-bold text-slate-700 mb-1">Tipo</label>
+                    <select 
+                      className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
+                      value={newItem.type}
+                      onChange={e => setNewItem({...newItem, type: e.target.value})}
+                    >
+                      {categories.map(c => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-bold text-slate-700 mb-1">Stato</label>
+                    <select 
+                      className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
+                      value={newItem.status}
+                      onChange={e => setNewItem({...newItem, status: e.target.value})}
+                    >
+                      {statuses.map(s => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                  </div>
+                </div>
+
+                {newItem.status === 'In corso' && (
+                  <div>
+                    <label className="block text-sm font-bold text-slate-700 mb-1">Totale (Pagine/Episodi)</label>
+                    <input 
+                      type="number"
+                      className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
+                      value={newItem.total}
+                      onChange={e => setNewItem({...newItem, total: parseInt(e.target.value) || 0})}
+                    />
+                  </div>
+                )}
+
+                <button 
+                  type="submit"
+                  className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-4 rounded-2xl transition-all shadow-lg mt-4"
+                >
+                  Salva nel catalogo
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default App;
+
